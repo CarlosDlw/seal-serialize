@@ -1,0 +1,11 @@
+[project]
+name = "seal-serialize"
+language = "0.1"
+
+[package]
+name = "seal-serialize"
+version = "0.1.0"
+edition = "2026"
+
+[package.api]
+expose = ["root"]

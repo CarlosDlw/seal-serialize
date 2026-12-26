@@ -6,24 +6,24 @@ targets = ["x86_64-unknown-linux"]
 name = "seal-serialize"
 version = "0.1.0"
 source = "path+."
-checksum = "sha256:f664284697369ca9ac6d186cc0cc8b3590784318ad77808f6b5282432befed62"
+checksum = "sha256:973a0b98096d85965fa0f87386d5ce40c697c585443ff4a168c8c84d805584b8"
 
 [package.cfg]
 os = "linux"
 arch = "x86_64"
 env = ""
 pointer_width = 64
-debug_assertions = true
+debug_assertions = false
 
 [[instances]]
 name = "seal-serialize"
 version = "0.1.0"
 source = "path+."
-instance = 510261050
+instance = 1179091090
 
 [instances.cfg]
 os = "linux"
 arch = "x86_64"
 env = ""
 pointer_width = 64
-debug_assertions = true
+debug_assertions = false

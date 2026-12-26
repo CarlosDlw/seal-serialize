@@ -6,6 +6,9 @@ language = "0.1"
 name = "seal-serialize"
 version = "0.1.0"
 edition = "2026"
+description = "Strict JSON and canonical binary serialization for Seal"
+stdlib = "std"
+macros = true
 
 [package.api]
-expose = ["root"]
+expose = ["root", "error", "limits"]

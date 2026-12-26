@@ -6,15 +6,22 @@
 //! fallible operation returns a typed [`Error`] with a byte offset, optional
 //! JSON line and column, and a structural path.
 //!
-//! This foundation slice provides:
+//! This slice provides:
 //!
 //! - [`Limits`] with defaults and explicit resource bounds;
 //! - [`Error`] and [`ErrorKind`] shared by every format;
+//! - [`Serialize`] / [`Serializer`] and [`Deserialize`] / [`Decoder`] traits;
+//! - strict JSON encoding and decoding for scalars, strings, and `Option`;
 //! - the package facade that re-exports the principal items.
 //!
-//! Later slices add the serialization traits, built-in implementations, JSON
-//! and binary formats, derive macros, and the JSON value model.
+//! Later slices add JSON containers, built-in container implementations, derive
+//! macros, the binary format, and the JSON value model.
 
 public use error::Error;
 public use error::ErrorKind;
 public use limits::Limits;
+public use ser::Serialize;
+public use ser::Serializer;
+public use ser::VariantShape;
+public use de::Deserialize;
+public use de::Decoder;

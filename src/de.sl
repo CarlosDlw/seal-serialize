@@ -1,8 +1,9 @@
 //! Deserialization traits shared by every format.
 //!
 //! `Deserialize` reconstructs a typed value from a format-specific `Decoder`.
-//! The decoder methods are the input side of the same scalar, string, and
-//! `Option` contract exposed by `Serializer`.
+//! The decoder methods are the input side of the same scalar, string,
+//! `Option`, sequence, map, struct, and enum framing contract exposed by
+//! `Serializer`.
 //!
 //! Every method returns `Result<T, Error>`. Malformed input, type mismatches,
 //! range failures, and limit failures are distinct `ErrorKind` values with a
@@ -12,6 +13,7 @@ module de;
 
 use error::Error;
 use error::ErrorKind;
+use ser::VariantShape;
 use std::result::Result;
 use std::string::String;
 
@@ -22,6 +24,35 @@ use std::string::String;
 public trait Deserialize {
   /// Reads one value from `decoder`.
   func deserialize<D: Decoder>(decoder: *mut D) -> Result<Self, Error>;
+}
+
+/// Owned field name decoded from a named struct.
+///
+/// Decoders return this type from `struct_field_name` so derived and manual
+/// implementations can match names and report unknown fields without exposing
+/// decoder internals.
+public struct FieldName {
+  name: String,
+}
+
+impl FieldName {
+  /// Copies `name` into a new field name.
+  public func new(name: *str) -> Result<FieldName, Error> {
+    match String::from_str(name) {
+      Result::Ok(text) => Result::Ok(FieldName { name: text }),
+      Result::Err(_) => Result::Err(Error::new(ErrorKind::AllocationFailed)),
+    }
+  }
+
+  /// Takes ownership of an already decoded field name.
+  public func from_owned(name: String) -> FieldName {
+    FieldName { name: name }
+  }
+
+  /// Returns the decoded field name.
+  public func name(self: *FieldName) -> *str {
+    (*self).name.as_str()
+  }
 }
 
 /// A format-specific reader of serialized values.
@@ -68,6 +99,84 @@ public trait Decoder {
   func decode_unit(self: *mut Self) -> Result<(), Error>;
   /// Reads an `Option` marker and returns whether a payload follows.
   func begin_option(self: *mut Self) -> Result<bool, Error>;
-  /// Builds an error at the decoder's current input position.
+  /// Closes an `Option::Some` payload after it was decoded.
+  func end_option(self: *mut Self) -> Result<(), Error>;
+  /// Starts a sequence and prepares for `seq_has_next`.
+  func begin_seq(self: *mut Self) -> Result<(), Error>;
+  /// Reports whether another sequence element follows and prepares its read.
+  ///
+  /// Returns `false` when the closing delimiter is next; call `end_seq` to
+  /// consume it and leave the sequence.
+  func seq_has_next(self: *mut Self) -> Result<bool, Error>;
+  /// Closes the sequence opened by `begin_seq`.
+  func end_seq(self: *mut Self) -> Result<(), Error>;
+  /// Starts a map and prepares for `map_next`.
+  func begin_map(self: *mut Self) -> Result<(), Error>;
+  /// Reports whether another map entry follows and prepares its key read.
+  ///
+  /// Returns `false` when the closing delimiter is next; call `end_map` to
+  /// consume it and leave the map.
+  func map_next(self: *mut Self) -> Result<bool, Error>;
+  /// Closes the map opened by `begin_map`.
+  func end_map(self: *mut Self) -> Result<(), Error>;
+  /// Starts a named struct with `len` declared fields.
+  func begin_struct(self: *mut Self, name: *str, len: usize) -> Result<(), Error>;
+  /// Reports whether another struct field follows and prepares its name read.
+  func struct_next_field(self: *mut Self) -> Result<bool, Error>;
+  /// Reads the next struct field name. The following value or `skip_value`
+  /// completes the field.
+  func struct_field_name(self: *mut Self) -> Result<FieldName, Error>;
+  /// Closes the named struct opened by `begin_struct`.
+  func end_struct(self: *mut Self) -> Result<(), Error>;
+  /// Reads an externally tagged enum variant and returns its decoded name.
+  ///
+  /// After matching the name, call `variant_shape` with the matched variant's
+  /// shape before reading any payload; close with `end_variant`.
+  func begin_variant(self: *mut Self, enum_name: *str) -> Result<String, Error>;
+  /// Validates and starts the payload framing for the matched variant shape.
+  ///
+  /// `len` follows `Serializer::serialize_variant`: zero for `Unit`, one for
+  /// `Newtype`, and the field count for `Tuple` and `Struct`.
+  func variant_shape(
+    self: *mut Self,
+    shape: VariantShape,
+    len: usize,
+  ) -> Result<(), Error>;
+  /// Closes the variant opened by `begin_variant`.
+  func end_variant(self: *mut Self) -> Result<(), Error>;
+  /// Skips and validates one complete value with the decoder's limits.
+  func skip_value(self: *mut Self) -> Result<(), Error>;
+  /// Builds a `MissingField` error naming the field and enclosing struct.
+  func missing_field(
+    self: *Self,
+    struct_name: *str,
+    field_name: *str,
+  ) -> Error;
+  /// Builds a `DuplicateField` error naming the field and enclosing struct.
+  func duplicate_field(
+    self: *Self,
+    struct_name: *str,
+    field_name: *str,
+  ) -> Error;
+  /// Builds an `UnknownField` error naming the field and enclosing struct.
+  func unknown_field(
+    self: *Self,
+    struct_name: *str,
+    field: *FieldName,
+  ) -> Error;
+  /// Builds an `UnknownVariant` error naming the variant and enum.
+  func unknown_variant(
+    self: *Self,
+    enum_name: *str,
+    variant_name: *str,
+  ) -> Error;
+  /// Builds a shape mismatch error for a matched enum variant.
+  func invalid_variant_shape(
+    self: *Self,
+    enum_name: *str,
+    variant_name: *str,
+    expected: VariantShape,
+  ) -> Error;
+  /// Builds an error at the decoder's current input position and path.
   func error(self: *Self, kind: ErrorKind, message: *str) -> Error;
 }

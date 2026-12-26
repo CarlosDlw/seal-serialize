@@ -2,8 +2,8 @@
 //!
 //! `Serialize` is implemented by typed values and dispatches statically to a
 //! `Serializer` implementation. A serializer writes one value in its own wire
-//! format. Scalars, strings, and `Option` markers are part of this slice;
-//! containers and enum framing are added by the next slice.
+//! format. Scalar, string, `Option`, sequence, map, struct, and enum framing
+//! methods share one object-safe trait.
 //!
 //! Every method returns `Result<(), Error>`. A serializer that cannot represent
 //! a value returns `UnsupportedValue`; a failure while building output returns
@@ -13,6 +13,7 @@ module ser;
 
 use error::Error;
 use error::ErrorKind;
+use std::option::Option;
 use std::result::Result;
 
 /// A value that can be written to any `Serializer`.
@@ -113,6 +114,47 @@ public trait Serializer {
   func serialize_none(self: *mut Self) -> Result<(), Error>;
   /// Writes the present marker of `Option`; the payload value follows.
   func serialize_some(self: *mut Self) -> Result<(), Error>;
-  /// Builds an error at the serializer's current output position.
+  /// Closes the payload of `Option::Some` after its value was written.
+  func serialize_some_end(self: *mut Self) -> Result<(), Error>;
+  /// Starts a sequence with an optional exact element count.
+  ///
+  /// `None` means the length is not known in advance. Element values are
+  /// written directly after this call, separated by the format's framing, and
+  /// the sequence is closed with `serialize_seq_end`.
+  func serialize_seq(self: *mut Self, len: Option<usize>) -> Result<(), Error>;
+  /// Closes the sequence opened by `serialize_seq`.
+  func serialize_seq_end(self: *mut Self) -> Result<(), Error>;
+  /// Starts a map with an optional exact entry count.
+  ///
+  /// Each entry writes its key value followed by its value value. Formats that
+  /// restrict key types reject unsupported keys with `UnsupportedMapKey`.
+  func serialize_map(self: *mut Self, len: Option<usize>) -> Result<(), Error>;
+  /// Closes the map opened by `serialize_map`.
+  func serialize_map_end(self: *mut Self) -> Result<(), Error>;
+  /// Starts a named struct with `len` fields.
+  ///
+  /// Each field is introduced with `serialize_struct_field(name)` followed by
+  /// exactly one field value. Named structs encode fields in declaration order.
+  func serialize_struct(self: *mut Self, name: *str, len: usize) -> Result<(), Error>;
+  /// Writes one field name of the current named struct.
+  func serialize_struct_field(self: *mut Self, name: *str) -> Result<(), Error>;
+  /// Closes the named struct opened by `serialize_struct`.
+  func serialize_struct_end(self: *mut Self) -> Result<(), Error>;
+  /// Starts an externally tagged enum variant.
+  ///
+  /// `len` is the number of payload fields: zero for `Unit`, one for
+  /// `Newtype`, and the field count for `Tuple` and `Struct`. Payload values
+  /// follow through the normal value, sequence, or struct-field methods and
+  /// the variant is closed with `serialize_variant_end`.
+  func serialize_variant(
+    self: *mut Self,
+    enum_name: *str,
+    variant_name: *str,
+    shape: VariantShape,
+    len: usize,
+  ) -> Result<(), Error>;
+  /// Closes the variant opened by `serialize_variant`.
+  func serialize_variant_end(self: *mut Self) -> Result<(), Error>;
+  /// Builds an error at the serializer's current output position and path.
   func error(self: *Self, kind: ErrorKind, message: *str) -> Error;
 }

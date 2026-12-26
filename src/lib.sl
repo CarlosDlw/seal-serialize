@@ -11,11 +11,13 @@
 //! - [`Limits`] with defaults and explicit resource bounds;
 //! - [`Error`] and [`ErrorKind`] shared by every format;
 //! - [`Serialize`] / [`Serializer`] and [`Deserialize`] / [`Decoder`] traits;
-//! - strict JSON encoding and decoding for scalars, strings, and `Option`;
+//! - strict JSON encoding and decoding for scalars, strings, `Option`, `Result`,
+//!   containers, named structs, tuple/unit framing, and enum variants;
+//! - built-in implementations for tuples, arrays, slices, vectors, maps, sets,
+//!   boxes, and shared references;
 //! - the package facade that re-exports the principal items.
 //!
-//! Later slices add JSON containers, built-in container implementations, derive
-//! macros, the binary format, and the JSON value model.
+//! Later slices add derive macros, the binary format, and the JSON value model.
 
 public use error::Error;
 public use error::ErrorKind;

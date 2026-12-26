@@ -9,12 +9,15 @@
 module json;
 
 use de::Deserialize;
+use de::FieldName;
 use error::Error;
 use error::ErrorKind;
 use limits::Limits;
+use ser::VariantShape;
 use std::option::Option;
 use std::result::Result;
 use std::string::String;
+use std::vec::Vec;
 
 /// Computes a 1-based line and Unicode scalar column for a byte offset.
 ///
@@ -81,6 +84,8 @@ public struct Decoder<'a> {
   input: *'a str,
   position: usize,
   limits: Limits,
+  frames: Vec<Frame>,
+  started_root: bool,
   decoded: bool,
   failed: bool,
   finished: bool,
@@ -98,6 +103,8 @@ impl<'a> Decoder<'a> {
       input: input,
       position: 0usize,
       limits: limits,
+      frames: Vec::new(),
+      started_root: false,
       decoded: false,
       failed: false,
       finished: false,
@@ -118,6 +125,12 @@ impl<'a> Decoder<'a> {
     (*self).failed = true;
     match <T as Deserialize>::deserialize(self) {
       Result::Ok(value) => {
+        if !(*self).started_root || (*self).frames.len() != 0usize {
+          return Result::Err((*self).make_error(
+            ErrorKind::InvalidState,
+            "deserialize completed with an incomplete value",
+          ));
+        }
         (*self).failed = false;
         (*self).decoded = true;
         Result::Ok(value)
@@ -163,12 +176,21 @@ impl<'a> Decoder<'a> {
     message: *str,
   ) -> Error {
     let (line, column) = position_in_bytes((*self).input.as_bytes(), offset);
+    let frames = (*self).frames.as_slice();
+    let path = match build_path(frames) {
+      Result::Ok(path) => path,
+      Result::Err(_) => return Error::new(ErrorKind::AllocationFailed),
+    };
+    let path_arg: Option<*str> = match path.as_ref() {
+      Option::Some(text) => Option::Some(text.as_str()),
+      Option::None => Option::None,
+    };
     Error::with_context(
       kind,
       offset,
       Option::Some(line),
       Option::Some(column),
-      Option::None,
+      path_arg,
       Option::Some(message),
     )
   }
@@ -692,6 +714,10 @@ impl<'a> Decoder<'a> {
 
 impl<'a> de::Decoder for Decoder<'a> {
   func decode_bool(self: *mut Decoder<'a>) -> Result<bool, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return (*self).decode_bool_key();
+    }
     (*self).skip_whitespace();
     (*self).check_token_start()?;
     let bytes = (*self).input.as_bytes();
@@ -727,6 +753,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_i8(self: *mut Decoder<'a>) -> Result<i8, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_signed_key_range(i8::MIN as i128, i8::MAX as i128)?;
+      return Result::Ok(value as i8);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -744,6 +775,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_i16(self: *mut Decoder<'a>) -> Result<i16, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_signed_key_range(i16::MIN as i128, i16::MAX as i128)?;
+      return Result::Ok(value as i16);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -761,6 +797,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_i32(self: *mut Decoder<'a>) -> Result<i32, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_signed_key_range(i32::MIN as i128, i32::MAX as i128)?;
+      return Result::Ok(value as i32);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -778,6 +819,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_i64(self: *mut Decoder<'a>) -> Result<i64, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_signed_key_range(i64::MIN as i128, i64::MAX as i128)?;
+      return Result::Ok(value as i64);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -795,6 +841,10 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_i128(self: *mut Decoder<'a>) -> Result<i128, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return (*self).decode_signed_key_range(i128::MIN, i128::MAX);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -812,6 +862,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_isize(self: *mut Decoder<'a>) -> Result<isize, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_signed_key_range(isize::MIN as i128, isize::MAX as i128)?;
+      return Result::Ok(value as isize);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -829,6 +884,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_u8(self: *mut Decoder<'a>) -> Result<u8, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_unsigned_key_max(u8::MAX as u128)?;
+      return Result::Ok(value as u8);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -854,6 +914,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_u16(self: *mut Decoder<'a>) -> Result<u16, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_unsigned_key_max(u16::MAX as u128)?;
+      return Result::Ok(value as u16);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -879,6 +944,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_u32(self: *mut Decoder<'a>) -> Result<u32, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_unsigned_key_max(u32::MAX as u128)?;
+      return Result::Ok(value as u32);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -904,6 +974,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_u64(self: *mut Decoder<'a>) -> Result<u64, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_unsigned_key_max(u64::MAX as u128)?;
+      return Result::Ok(value as u64);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -929,6 +1004,10 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_u128(self: *mut Decoder<'a>) -> Result<u128, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return (*self).decode_unsigned_key_max(u128::MAX);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -954,6 +1033,11 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_usize(self: *mut Decoder<'a>) -> Result<usize, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let value = (*self).decode_unsigned_key_max(usize::MAX as u128)?;
+      return Result::Ok(value as usize);
+    }
     let scanned = (*self).read_number_token(true)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -979,6 +1063,13 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_f32(self: *mut Decoder<'a>) -> Result<f32, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "float map keys are not supported in JSON",
+      ));
+    }
     let scanned = (*self).read_number_token(false)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -1003,6 +1094,13 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_f64(self: *mut Decoder<'a>) -> Result<f64, Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "float map keys are not supported in JSON",
+      ));
+    }
     let scanned = (*self).read_number_token(false)?;
     let (start, end) = scanned;
     let token = (*self).input.slice(start, end);
@@ -1027,6 +1125,7 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_char(self: *mut Decoder<'a>) -> Result<char, Error> {
+    let _ = (*self).prepare_value()?;
     let parsed = (*self).parse_string_token(true)?;
     let (text, start) = parsed;
     let view = text.as_str();
@@ -1049,6 +1148,7 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_str(self: *mut Decoder<'a>) -> Result<String, Error> {
+    let _ = (*self).prepare_value()?;
     let parsed = (*self).parse_string_token(true)?;
     let (text, start) = parsed;
     let _ = start;
@@ -1056,6 +1156,13 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func decode_unit(self: *mut Decoder<'a>) -> Result<(), Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "unit map keys are not supported in JSON",
+      ));
+    }
     (*self).skip_whitespace();
     (*self).check_token_start()?;
     let bytes = (*self).input.as_bytes();
@@ -1087,23 +1194,167 @@ impl<'a> de::Decoder for Decoder<'a> {
   }
 
   func begin_option(self: *mut Decoder<'a>) -> Result<bool, Error> {
-    (*self).skip_whitespace();
-    (*self).check_token_start()?;
-    let bytes = (*self).input.as_bytes();
-    let length = bytes.len();
-    let start = (*self).position;
-    if start >= length {
-      return Result::Err((*self).make_error_at(
-        ErrorKind::UnexpectedEnd,
-        start,
-        "unexpected end of input",
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "option map keys are not supported in JSON",
       ));
     }
-    if bytes[start] != 110u8 {
-      return Result::Ok(true);
+    (*self).begin_option_after_prepare()
+  }
+
+  func end_option(self: *mut Decoder<'a>) -> Result<(), Error> {
+    let frame = match (*self).frames.last_mut() {
+      Option::Some(frame) => frame,
+      Option::None => {
+        return Result::Err((*self).make_error(
+          ErrorKind::InvalidState,
+          "no option payload is open",
+        ));
+      }
+    };
+    if (*frame).kind != FRAME_OPTION || (*frame).stage != STAGE_D_OPTION_AFTER {
+      return Result::Err((*self).make_error(
+        ErrorKind::InvalidState,
+        "option payload is incomplete",
+      ));
     }
-    (*self).parse_literal("null", "expected null", ErrorKind::Syntax)?;
-    Result::Ok(false)
+    (*self).pop_frame()
+  }
+
+  func begin_seq(self: *mut Decoder<'a>) -> Result<(), Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "sequence map keys are not supported in JSON",
+      ));
+    }
+    (*self).begin_seq_after_prepare()
+  }
+
+  func seq_has_next(self: *mut Decoder<'a>) -> Result<bool, Error> {
+    (*self).advance_seq()
+  }
+
+  func end_seq(self: *mut Decoder<'a>) -> Result<(), Error> {
+    (*self).finish_seq_frame()
+  }
+
+  func begin_map(self: *mut Decoder<'a>) -> Result<(), Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "map keys are not supported in JSON",
+      ));
+    }
+    (*self).begin_map_after_prepare()
+  }
+
+  func map_next(self: *mut Decoder<'a>) -> Result<bool, Error> {
+    (*self).advance_map()
+  }
+
+  func end_map(self: *mut Decoder<'a>) -> Result<(), Error> {
+    (*self).finish_map_frame()
+  }
+
+  func begin_struct(
+    self: *mut Decoder<'a>,
+    name: *str,
+    len: usize,
+  ) -> Result<(), Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "struct map keys are not supported in JSON",
+      ));
+    }
+    (*self).begin_struct_frame(name, len)
+  }
+
+  func struct_next_field(self: *mut Decoder<'a>) -> Result<bool, Error> {
+    (*self).advance_struct()
+  }
+
+  func struct_field_name(self: *mut Decoder<'a>) -> Result<FieldName, Error> {
+    (*self).read_struct_field_name()
+  }
+
+  func end_struct(self: *mut Decoder<'a>) -> Result<(), Error> {
+    (*self).finish_struct_frame()
+  }
+
+  func begin_variant(self: *mut Decoder<'a>, enum_name: *str) -> Result<String, Error> {
+    let _ = enum_name;
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      return Result::Err((*self).make_error(
+        ErrorKind::UnsupportedMapKey,
+        "variant map keys are not supported in JSON",
+      ));
+    }
+    (*self).read_variant_tag()
+  }
+
+  func variant_shape(
+    self: *mut Decoder<'a>,
+    shape: VariantShape,
+    len: usize,
+  ) -> Result<(), Error> {
+    (*self).start_variant_payload(shape, len)
+  }
+
+  func end_variant(self: *mut Decoder<'a>) -> Result<(), Error> {
+    (*self).finish_variant_frame()
+  }
+
+  func skip_value(self: *mut Decoder<'a>) -> Result<(), Error> {
+    (*self).skip_one_value()
+  }
+
+  func missing_field(
+    self: *Decoder<'a>,
+    struct_name: *str,
+    field_name: *str,
+  ) -> Error {
+    (*self).missing_field_error(struct_name, field_name)
+  }
+
+  func duplicate_field(
+    self: *Decoder<'a>,
+    struct_name: *str,
+    field_name: *str,
+  ) -> Error {
+    (*self).duplicate_field_error(struct_name, field_name)
+  }
+
+  func unknown_field(
+    self: *Decoder<'a>,
+    struct_name: *str,
+    field: *FieldName,
+  ) -> Error {
+    (*self).unknown_field_error(struct_name, field)
+  }
+
+  func unknown_variant(
+    self: *Decoder<'a>,
+    enum_name: *str,
+    variant_name: *str,
+  ) -> Error {
+    (*self).unknown_variant_error(enum_name, variant_name)
+  }
+
+  func invalid_variant_shape(
+    self: *Decoder<'a>,
+    enum_name: *str,
+    variant_name: *str,
+    expected: VariantShape,
+  ) -> Error {
+    (*self).invalid_variant_shape_error(enum_name, variant_name, expected)
   }
 
   func error(self: *Decoder<'a>, kind: ErrorKind, message: *str) -> Error {

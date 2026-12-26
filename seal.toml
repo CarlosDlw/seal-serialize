@@ -11,4 +11,4 @@ stdlib = "std"
 macros = true
 
 [package.api]
-expose = ["root", "error", "limits", "ser", "de", "json"]
+expose = ["root", "error", "limits", "ser", "de", "json", "derive::serialize"]

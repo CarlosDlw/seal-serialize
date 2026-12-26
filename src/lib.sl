@@ -15,9 +15,12 @@
 //!   containers, named structs, tuple/unit framing, and enum variants;
 //! - built-in implementations for tuples, arrays, slices, vectors, maps, sets,
 //!   boxes, and shared references;
+//! - the `Serialize` derive with `@rename_all`, `@rename`, `@skip`, and
+//!   `@skip_serializing` helpers;
 //! - the package facade that re-exports the principal items.
 //!
-//! Later slices add derive macros, the binary format, and the JSON value model.
+//! Later slices add the `Deserialize` derive, the binary format, and the JSON
+//! value model.
 
 public use error::Error;
 public use error::ErrorKind;
@@ -27,3 +30,4 @@ public use ser::Serializer;
 public use ser::VariantShape;
 public use de::Deserialize;
 public use de::Decoder;
+public use derive::serialize::Serialize;

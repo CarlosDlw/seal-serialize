@@ -110,6 +110,20 @@ internal func self_type(target: Node) -> TokenStream {
 /// then receives the bound; region and const parameters receive none.
 @macro_helper
 internal func where_clause(target: Node, trait_path: *str) -> TokenStream {
+  let defaults = Vec::<TokenStream>::new();
+  where_clause_with_defaults(target, trait_path, defaults)
+}
+
+/// Returns the `where` clause with an additional `Default` predicate per type.
+///
+/// The default types are the field types that need `core::default::Default` for
+/// a skipped or missing field. A duplicate field type adds one predicate only.
+@macro_helper
+internal func where_clause_with_defaults(
+  target: Node,
+  trait_path: *str,
+  defaults: Vec<TokenStream>,
+) -> TokenStream {
   let params = target.generics();
   let mut predicates = StreamList::new();
   let children = target.children();
@@ -140,6 +154,29 @@ internal func where_clause(target: Node, trait_path: *str) -> TokenStream {
     }
     index += 1;
   }
+  let mut seen = Vec::<String>::new();
+  index = 0;
+  while index < defaults.len() {
+    let tokens = defaults[index];
+    let mut text = String::new();
+    text.push_str(tokens.to_text());
+    let mut duplicate = false;
+    let mut seen_index: usize = 0;
+    while seen_index < seen.len() {
+      if seen[seen_index].as_str() == text.as_str() {
+        duplicate = true;
+      }
+      seen_index += 1;
+    }
+    if !duplicate {
+      seen.push(text);
+      let mut parts = StreamList::new();
+      parts.push(tokens);
+      parts.push(quote_text(": core::default::Default"));
+      predicates.push(quote_repeat(parts, quote_empty()));
+    }
+    index += 1;
+  }
   if predicates.len() == 0 {
     return quote_empty();
   }
@@ -152,6 +189,17 @@ internal func where_clause(target: Node, trait_path: *str) -> TokenStream {
 /// Returns `impl<...> Trait for Name<...> where ...`.
 @macro_helper
 internal func impl_prefix(target: Node, trait_path: *str) -> TokenStream {
+  let defaults = Vec::<TokenStream>::new();
+  impl_prefix_with_defaults(target, trait_path, defaults)
+}
+
+/// Returns `impl<...> Trait for Name<...> where ...` with default predicates.
+@macro_helper
+internal func impl_prefix_with_defaults(
+  target: Node,
+  trait_path: *str,
+  defaults: Vec<TokenStream>,
+) -> TokenStream {
   let mut parts = StreamList::new();
   parts.push(quote_text("impl"));
   parts.push(generics(target));
@@ -159,7 +207,7 @@ internal func impl_prefix(target: Node, trait_path: *str) -> TokenStream {
   parts.push(quote_text(trait_path));
   parts.push(quote_text(" for "));
   parts.push(self_type(target));
-  parts.push(where_clause(target, trait_path));
+  parts.push(where_clause_with_defaults(target, trait_path, defaults));
   quote_repeat(parts, quote_empty())
 }
 

@@ -17,10 +17,12 @@
 //!   boxes, and shared references;
 //! - the `Serialize` derive with `@rename_all`, `@rename`, `@skip`, and
 //!   `@skip_serializing` helpers;
+//! - the `Deserialize` derive with `@rename_all`, `@rename`, `@alias`, `@skip`,
+//!   `@skip_deserializing`, `@default_value`, and `@deny_unknown_fields`
+//!   helpers;
 //! - the package facade that re-exports the principal items.
 //!
-//! Later slices add the `Deserialize` derive, the binary format, and the JSON
-//! value model.
+//! Later slices add the binary format and the JSON value model.
 
 public use error::Error;
 public use error::ErrorKind;
@@ -31,3 +33,4 @@ public use ser::VariantShape;
 public use de::Deserialize;
 public use de::Decoder;
 public use derive::serialize::Serialize;
+public use derive::deserialize::Deserialize;

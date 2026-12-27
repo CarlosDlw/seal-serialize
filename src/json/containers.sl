@@ -487,15 +487,14 @@ impl<'a> Decoder<'a> {
           ));
         }
       }
-      Option::None => {
-        if count >= (*self).limits.max_collection {
-          return Result::Err((*self).make_error_at(
-            ErrorKind::LengthLimit,
-            start,
-            "collection exceeds max_collection",
-          ));
-        }
-      }
+      Option::None => {}
+    }
+    if count >= (*self).limits.max_collection {
+      return Result::Err((*self).make_error_at(
+        ErrorKind::LengthLimit,
+        start,
+        "collection exceeds max_collection",
+      ));
     }
     (*self).write_top_frame(
       STAGE_D_SEQ_VALUE_PENDING,

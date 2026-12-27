@@ -10,6 +10,7 @@ module binary;
 use de::Decoder as DecoderTrait;
 use de::Deserialize;
 use de::FieldName;
+use de::ValueVisitor;
 use error::Error;
 use error::ErrorKind;
 use limits::Limits;
@@ -454,10 +455,8 @@ impl<'a> Decoder<'a> {
     ))
   }
 
-  /// Decodes one boolean value.
-  func decode_bool_value(self: *mut Decoder<'a>) -> Result<bool, Error> {
-    (*self).prepare_value()?;
-    (*self).read_expected_tag(TAG_BOOL, "expected bool")?;
+  /// Reads the one-byte payload of an already consumed bool tag.
+  func read_bool_payload(self: *mut Decoder<'a>) -> Result<bool, Error> {
     let payload_offset = (*self).position;
     let byte = (*self).read_byte()?;
     if byte == 0u8 {
@@ -471,6 +470,13 @@ impl<'a> Decoder<'a> {
       payload_offset,
       "invalid bool payload",
     ))
+  }
+
+  /// Decodes one boolean value.
+  func decode_bool_value(self: *mut Decoder<'a>) -> Result<bool, Error> {
+    (*self).prepare_value()?;
+    (*self).read_expected_tag(TAG_BOOL, "expected bool")?;
+    (*self).read_bool_payload()
   }
 
   /// Decodes one signed fixed-width payload.
@@ -894,6 +900,91 @@ impl<'a> DecoderTrait for Decoder<'a> {
 
   func skip_value(self: *mut Decoder<'a>) -> Result<(), Error> {
     (*self).skip_one_value()
+  }
+
+  func deserialize_any<V: ValueVisitor>(
+    self: *mut Decoder<'a>,
+    visitor: *mut V,
+  ) -> Result<(), Error> {
+    (*self).prepare_value()?;
+    let input = (*self).input;
+    let tag_offset = (*self).position;
+    if tag_offset >= input.len() {
+      return Result::Err((*self).make_error_at(
+        ErrorKind::UnexpectedEnd,
+        input.len(),
+        "unexpected end of input",
+      ));
+    }
+    let tag = input[tag_offset];
+    if !is_assigned_tag(tag) {
+      return Result::Err((*self).make_error_at(
+        ErrorKind::InvalidTag,
+        tag_offset,
+        "invalid binary tag",
+      ));
+    }
+    if tag == TAG_UNIT {
+      (*self).position = tag_offset + 1usize;
+      return visitor.visit_null();
+    }
+    if tag == TAG_BOOL {
+      (*self).position = tag_offset + 1usize;
+      let value = (*self).read_bool_payload()?;
+      return visitor.visit_bool(value);
+    }
+    if tag == TAG_I64 {
+      (*self).position = tag_offset + 1usize;
+      let raw = (*self).read_le(8usize)?;
+      return visitor.visit_i64(raw as i64);
+    }
+    if tag == TAG_U64 {
+      (*self).position = tag_offset + 1usize;
+      let raw = (*self).read_le(8usize)?;
+      return visitor.visit_u64(raw as u64);
+    }
+    if tag == TAG_F64 {
+      (*self).position = tag_offset + 1usize;
+      let raw = (*self).read_le(8usize)?;
+      let bits = raw as u64;
+      return visitor.visit_f64(f64::from_bits(bits));
+    }
+    if tag == TAG_STRING {
+      (*self).position = tag_offset + 1usize;
+      let value = (*self).read_inline_string_value(
+        "string exceeds max_string_bytes",
+      )?;
+      return visitor.visit_string(value);
+    }
+    if tag == TAG_SEQ {
+      (*self).position = tag_offset + 1usize;
+      let count = (*self).read_collection_count(1usize)?;
+      (*self).push_frame(make_frame(
+        FRAME_SEQ,
+        Option::Some(count),
+        STAGE_D_SEQ_ENTRY,
+        VariantShape::Unit,
+      ))?;
+      visitor.visit_seq(self)?;
+      return (*self).end_seq_value();
+    }
+    if tag == TAG_MAP {
+      (*self).position = tag_offset + 1usize;
+      let count = (*self).read_collection_count(2usize)?;
+      (*self).push_frame(make_frame(
+        FRAME_MAP,
+        Option::Some(count),
+        STAGE_D_MAP_ENTRY,
+        VariantShape::Unit,
+      ))?;
+      visitor.visit_map(self)?;
+      return (*self).end_map_value();
+    }
+    Result::Err((*self).make_error_at(
+      ErrorKind::TypeMismatch,
+      tag_offset,
+      "binary value tag is not supported by the value model",
+    ))
   }
 
   func missing_field(

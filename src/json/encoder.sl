@@ -423,9 +423,21 @@ impl Encoder {
   }
 
   /// Writes a formatted float when its token fits `max_number_bytes`.
+  ///
+  /// Negative zero is emitted as `-0.0` so the sign survives a JSON text
+  /// round-trip and the parsed value keeps the float category.
   func write_float_number(self: *mut Encoder, value: f64, bits: usize) -> Result<(), Error> {
     let start = (*self).buffer.len();
-    (*self).push_float(value, bits)?;
+    let negative_zero = if bits == 32usize {
+      value == 0.0 && (value as f32).to_bits() == 0x80000000u32
+    } else {
+      value == 0.0 && value.to_bits() == 0x8000000000000000u64
+    };
+    if negative_zero {
+      (*self).push_text("-0.0")?;
+    } else {
+      (*self).push_float(value, bits)?;
+    }
     if (*self).buffer.len() - start > (*self).limits.max_number_bytes {
       return Result::Err((*self).make_error_at(
         ErrorKind::LengthLimit,

@@ -10,6 +10,7 @@ module json;
 
 use de::Deserialize;
 use de::FieldName;
+use de::ValueVisitor;
 use error::Error;
 use error::ErrorKind;
 use limits::Limits;
@@ -1314,6 +1315,130 @@ impl<'a> de::Decoder for Decoder<'a> {
 
   func skip_value(self: *mut Decoder<'a>) -> Result<(), Error> {
     (*self).skip_one_value()
+  }
+
+  func deserialize_any<V: ValueVisitor>(
+    self: *mut Decoder<'a>,
+    visitor: *mut V,
+  ) -> Result<(), Error> {
+    let is_key = (*self).prepare_value()?;
+    if is_key {
+      let parsed = (*self).parse_string_token(true)?;
+      return visitor.visit_string(parsed.0);
+    }
+    (*self).skip_whitespace();
+    (*self).check_token_start()?;
+    let bytes = (*self).input.as_bytes();
+    let length = bytes.len();
+    let start = (*self).position;
+    if start >= length {
+      return Result::Err((*self).make_error_at(
+        ErrorKind::UnexpectedEnd,
+        start,
+        "unexpected end of input",
+      ));
+    }
+    let first = bytes[start];
+    if first == 34u8 {
+      let parsed = (*self).parse_string_token(true)?;
+      return visitor.visit_string(parsed.0);
+    }
+    if first == 116u8 {
+      (*self).parse_literal("true", "expected value", ErrorKind::Syntax)?;
+      return visitor.visit_bool(true);
+    }
+    if first == 102u8 {
+      (*self).parse_literal("false", "expected value", ErrorKind::Syntax)?;
+      return visitor.visit_bool(false);
+    }
+    if first == 110u8 {
+      (*self).parse_literal("null", "expected value", ErrorKind::Syntax)?;
+      return visitor.visit_null();
+    }
+    if first == 45u8 || is_ascii_digit(first) {
+      let scanned = (*self).scan_number()?;
+      let (number_start, number_end, compound) = scanned;
+      let token = (*self).input.slice(number_start, number_end);
+      if compound {
+        match token.parse::<f64>() {
+          Result::Ok(value) => {
+            if !value.is_finite() {
+              return Result::Err((*self).make_error_at(
+                ErrorKind::NumberOutOfRange,
+                number_start,
+                "number is out of range",
+              ));
+            }
+            (*self).position = number_end;
+            return visitor.visit_f64(value);
+          }
+          Result::Err(_) => {
+            return Result::Err((*self).make_error_at(
+              ErrorKind::InvalidNumber,
+              number_start,
+              "invalid number",
+            ));
+          }
+        }
+      }
+      if bytes[number_start] == 45u8 {
+        match token.parse::<i64>() {
+          Result::Ok(value) => {
+            (*self).position = number_end;
+            return visitor.visit_i64(value);
+          }
+          Result::Err(_) => {
+            return Result::Err((*self).make_error_at(
+              ErrorKind::NumberOutOfRange,
+              number_start,
+              "integer out of range",
+            ));
+          }
+        }
+      }
+      match token.parse::<i64>() {
+        Result::Ok(value) => {
+          (*self).position = number_end;
+          return visitor.visit_i64(value);
+        }
+        Result::Err(_) => {}
+      }
+      match token.parse::<u64>() {
+        Result::Ok(value) => {
+          (*self).position = number_end;
+          return visitor.visit_u64(value);
+        }
+        Result::Err(_) => {
+          return Result::Err((*self).make_error_at(
+            ErrorKind::NumberOutOfRange,
+            number_start,
+            "integer out of range",
+          ));
+        }
+      }
+    }
+    if first == 91u8 {
+      (*self).begin_seq_after_prepare()?;
+      visitor.visit_seq(self)?;
+      return (*self).finish_seq_frame();
+    }
+    if first == 123u8 {
+      (*self).begin_map_after_prepare()?;
+      visitor.visit_map(self)?;
+      return (*self).finish_map_frame();
+    }
+    if first == 43u8 || first == 46u8 || first == 78u8 || first == 73u8 {
+      return Result::Err((*self).make_error_at(
+        ErrorKind::InvalidNumber,
+        start,
+        "invalid number",
+      ));
+    }
+    Result::Err((*self).make_error_at(
+      ErrorKind::Syntax,
+      start,
+      "invalid JSON token",
+    ))
   }
 
   func missing_field(

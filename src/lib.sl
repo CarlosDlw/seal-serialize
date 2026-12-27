@@ -22,9 +22,10 @@
 //! - the `Deserialize` derive with `@rename_all`, `@rename`, `@alias`, `@skip`,
 //!   `@skip_deserializing`, `@default_value`, and `@deny_unknown_fields`
 //!   helpers;
+//! - the dynamic JSON value model (`json::Value`, `json::Number`, `parse`, and
+//!   `parse_slice`) with sorted objects, categorized numbers, strict parsing,
+//!   and `Serialize` / `Deserialize` support in JSON and binary;
 //! - the package facade that re-exports the principal items.
-//!
-//! Later slices add binary container framing and the JSON value model.
 
 public use error::Error;
 public use error::ErrorKind;

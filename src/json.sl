@@ -1,10 +1,13 @@
 //! Strict RFC 8259 JSON serialization and deserialization.
 //!
 //! The module exposes one-value convenience functions (`to_string`, `from_str`,
-//! and `from_slice`, each with a `*_with` variant taking explicit `Limits`) and
-//! the stateful `Encoder` and `Decoder` types. Decoding accepts leading and
-//! trailing JSON whitespace and rejects any other trailing data. Byte input is
-//! validated as UTF-8 and reports the first invalid byte as `InvalidUtf8`.
+//! `from_slice`, `parse`, and `parse_slice`, each with a `*_with` variant taking
+//! explicit `Limits`) and the stateful `Encoder` and `Decoder` types. Decoding
+//! accepts leading and trailing JSON whitespace and rejects any other trailing
+//! data. Byte input is validated as UTF-8 and reports the first invalid byte as
+//! `InvalidUtf8`. `parse` and `parse_slice` build the dynamic [`Value`] model
+//! with the same strict grammar, limits, duplicate-key checks, and path-aware
+//! errors as typed decoding.
 //!
 //! Numbers, strings, and floats follow the contract in the implementation plan:
 //! strict grammar, exact integer ranges, finite floats with shortest round-trip
@@ -54,6 +57,48 @@ public func from_str_with<T: Deserialize>(
   Result::Ok(value)
 }
 
+/// Builds an error for the first invalid UTF-8 byte in `bytes`.
+func invalid_utf8_error(bytes: *[u8], offset: usize) -> Error {
+  let (line, column) = position_in_bytes(bytes, offset);
+  Error::with_context(
+    ErrorKind::InvalidUtf8,
+    offset,
+    Option::Some(line),
+    Option::Some(column),
+    Option::None,
+    Option::Some("input is not valid UTF-8"),
+  )
+}
+
+/// Parses one strict JSON value with the default limits.
+///
+/// The whole input is validated as UTF-8 first. Invalid UTF-8 reports
+/// `ErrorKind::InvalidUtf8` at the first invalid byte. Duplicate object keys are
+/// rejected with `ErrorKind::DuplicateKey` at the key path.
+public func parse(text: *str) -> Result<Value, Error> {
+  parse_with(text, Limits::new())
+}
+
+/// Parses one strict JSON value with explicit limits.
+public func parse_with(text: *str, limits: Limits) -> Result<Value, Error> {
+  from_str_with::<Value>(text, limits)
+}
+
+/// Parses one strict JSON value from UTF-8 bytes with the default limits.
+public func parse_slice(bytes: *[u8]) -> Result<Value, Error> {
+  parse_slice_with(bytes, Limits::new())
+}
+
+/// Parses one strict JSON value from bytes with explicit limits.
+///
+/// The whole input is validated as UTF-8 first, matching `from_slice_with`.
+public func parse_slice_with(bytes: *[u8], limits: Limits) -> Result<Value, Error> {
+  match from_utf8_checked(bytes) {
+    Result::Ok(text) => parse_with(text, limits),
+    Result::Err(error) => Result::Err(invalid_utf8_error(bytes, error.valid_up_to())),
+  }
+}
+
 /// Deserializes one value from UTF-8 bytes with the default limits.
 public func from_slice<T: Deserialize>(bytes: *[u8]) -> Result<T, Error> {
   from_slice_with(bytes, Limits::new())
@@ -70,16 +115,7 @@ public func from_slice_with<T: Deserialize>(
   match from_utf8_checked(bytes) {
     Result::Ok(text) => from_str_with(text, limits),
     Result::Err(error) => {
-      let offset = error.valid_up_to();
-      let (line, column) = position_in_bytes(bytes, offset);
-      Result::Err(Error::with_context(
-        ErrorKind::InvalidUtf8,
-        offset,
-        Option::Some(line),
-        Option::Some(column),
-        Option::None,
-        Option::Some("input is not valid UTF-8"),
-      ))
+      Result::Err(invalid_utf8_error(bytes, error.valid_up_to()))
     }
   }
 }

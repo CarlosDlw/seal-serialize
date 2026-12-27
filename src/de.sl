@@ -55,6 +55,32 @@ impl FieldName {
   }
 }
 
+/// A sink for one dynamically classified serialized value.
+///
+/// `Decoder::deserialize_any` chooses one method from the next input value's
+/// format type. A container method runs after the decoder has opened the
+/// sequence or map frame; the visitor consumes every element with
+/// `seq_has_next` or `map_next` and returns without closing the container, which
+/// the decoder does after the visitor returns.
+public trait ValueVisitor {
+  /// Receives the unit or null value.
+  func visit_null(self: *mut Self) -> Result<(), Error>;
+  /// Receives a boolean value.
+  func visit_bool(self: *mut Self, value: bool) -> Result<(), Error>;
+  /// Receives a signed 64-bit integer.
+  func visit_i64(self: *mut Self, value: i64) -> Result<(), Error>;
+  /// Receives an unsigned 64-bit integer.
+  func visit_u64(self: *mut Self, value: u64) -> Result<(), Error>;
+  /// Receives a 64-bit floating-point value.
+  func visit_f64(self: *mut Self, value: f64) -> Result<(), Error>;
+  /// Receives an owned string.
+  func visit_string(self: *mut Self, value: String) -> Result<(), Error>;
+  /// Receives an opened sequence frame.
+  func visit_seq<D: Decoder>(self: *mut Self, decoder: *mut D) -> Result<(), Error>;
+  /// Receives an opened map frame.
+  func visit_map<D: Decoder>(self: *mut Self, decoder: *mut D) -> Result<(), Error>;
+}
+
 /// A format-specific reader of serialized values.
 ///
 /// `Deserialize` implementations call one method per expected scalar or shape.
@@ -146,6 +172,18 @@ public trait Decoder {
   func end_variant(self: *mut Self) -> Result<(), Error>;
   /// Skips and validates one complete value with the decoder's limits.
   func skip_value(self: *mut Self) -> Result<(), Error>;
+  /// Classifies the next value and dispatches it to `visitor`.
+  ///
+  /// JSON text chooses a number category from token syntax: integer tokens in
+  /// the signed range visit `i64`, integer tokens above `i64::MAX` visit `u64`,
+  /// and fraction or exponent tokens visit `f64`. Binary accepts the canonical
+  /// value-model tags (`unit`, `bool`, `i64`, `u64`, `f64`, `string`,
+  /// `sequence`, and `map`); other assigned tags are a type mismatch. Container
+  /// frames are closed by the decoder after the visitor returns.
+  func deserialize_any<V: ValueVisitor>(
+    self: *mut Self,
+    visitor: *mut V,
+  ) -> Result<(), Error>;
   /// Builds a `MissingField` error naming the field and enclosing struct.
   func missing_field(
     self: *Self,

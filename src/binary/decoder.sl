@@ -267,6 +267,58 @@ impl<'a> Decoder<'a> {
       (*self).write_top_stage(STAGE_D_OPTION_AFTER);
       return Result::Ok(());
     }
+    if kind == FRAME_SEQ {
+      if stage != STAGE_D_SEQ_VALUE_PENDING {
+        return Result::Err((*self).make_error(
+          ErrorKind::InvalidState,
+          "sequence element is not expected here",
+        ));
+      }
+      (*self).write_top_stage(STAGE_D_SEQ_AFTER);
+      return Result::Ok(());
+    }
+    if kind == FRAME_MAP {
+      if stage == STAGE_D_MAP_KEY_PENDING {
+        (*self).write_top_stage(STAGE_D_MAP_KEY_IN_PROGRESS);
+        return Result::Ok(());
+      }
+      if stage == STAGE_D_MAP_KEY_IN_PROGRESS {
+        let index = match count > 0usize {
+          true => count - 1usize,
+          false => 0usize,
+        };
+        (*self).write_top_frame(
+          STAGE_D_MAP_AFTER,
+          count,
+          Option::Some(PathSegment::MapValue(index)),
+        );
+        return Result::Ok(());
+      }
+      return Result::Err((*self).make_error(
+        ErrorKind::InvalidState,
+        "map value is not expected here",
+      ));
+    }
+    if kind == FRAME_STRUCT {
+      if stage != STAGE_D_STRUCT_VALUE_PENDING {
+        return Result::Err((*self).make_error(
+          ErrorKind::InvalidState,
+          "struct field value is not expected here",
+        ));
+      }
+      (*self).write_top_stage(STAGE_D_STRUCT_AFTER);
+      return Result::Ok(());
+    }
+    if kind == FRAME_VARIANT {
+      if stage != STAGE_D_VARIANT_NEWTYPE_EXPECT {
+        return Result::Err((*self).make_error(
+          ErrorKind::InvalidState,
+          "variant payload is not expected here",
+        ));
+      }
+      (*self).write_top_stage(STAGE_D_VARIANT_AFTER);
+      return Result::Ok(());
+    }
     Result::Err((*self).make_error(
       ErrorKind::InvalidState,
       "decoder frame is in an invalid state",
@@ -486,14 +538,6 @@ impl<'a> Decoder<'a> {
         "failed to allocate string",
       )),
     }
-  }
-
-  /// Reports that a container operation is outside the scalar slice.
-  func container_pending(self: *Decoder<'a>) -> Error {
-    (*self).make_error(
-      ErrorKind::UnsupportedValue,
-      "binary container framing is not available",
-    )
   }
 
   /// Builds an error with one extra `.field` segment appended to the path.
@@ -789,27 +833,27 @@ impl<'a> DecoderTrait for Decoder<'a> {
   }
 
   func begin_seq(self: *mut Decoder<'a>) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).begin_seq_value()
   }
 
   func seq_has_next(self: *mut Decoder<'a>) -> Result<bool, Error> {
-    Result::Err((*self).container_pending())
+    (*self).advance_seq_value()
   }
 
   func end_seq(self: *mut Decoder<'a>) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_seq_value()
   }
 
   func begin_map(self: *mut Decoder<'a>) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).begin_map_value()
   }
 
   func map_next(self: *mut Decoder<'a>) -> Result<bool, Error> {
-    Result::Err((*self).container_pending())
+    (*self).advance_map_value()
   }
 
   func end_map(self: *mut Decoder<'a>) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_map_value()
   }
 
   func begin_struct(
@@ -817,26 +861,23 @@ impl<'a> DecoderTrait for Decoder<'a> {
     name: *str,
     len: usize,
   ) -> Result<(), Error> {
-    let _ = name;
-    let _ = len;
-    Result::Err((*self).container_pending())
+    (*self).begin_struct_value(name, len)
   }
 
   func struct_next_field(self: *mut Decoder<'a>) -> Result<bool, Error> {
-    Result::Err((*self).container_pending())
+    (*self).advance_struct_value()
   }
 
   func struct_field_name(self: *mut Decoder<'a>) -> Result<FieldName, Error> {
-    Result::Err((*self).container_pending())
+    (*self).read_struct_field_name_value()
   }
 
   func end_struct(self: *mut Decoder<'a>) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_struct_value()
   }
 
   func begin_variant(self: *mut Decoder<'a>, enum_name: *str) -> Result<String, Error> {
-    let _ = enum_name;
-    Result::Err((*self).container_pending())
+    (*self).begin_variant_value(enum_name)
   }
 
   func variant_shape(
@@ -844,17 +885,15 @@ impl<'a> DecoderTrait for Decoder<'a> {
     shape: VariantShape,
     len: usize,
   ) -> Result<(), Error> {
-    let _ = shape;
-    let _ = len;
-    Result::Err((*self).container_pending())
+    (*self).start_variant_shape_value(shape, len)
   }
 
   func end_variant(self: *mut Decoder<'a>) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_variant_value()
   }
 
   func skip_value(self: *mut Decoder<'a>) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).skip_one_value()
   }
 
   func missing_field(

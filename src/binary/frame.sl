@@ -12,12 +12,46 @@ use std::result::Result;
 use std::string::String;
 
 const FRAME_OPTION: u8 = 1;
+const FRAME_SEQ: u8 = 2;
+const FRAME_MAP: u8 = 3;
+const FRAME_STRUCT: u8 = 4;
+const FRAME_VARIANT: u8 = 5;
 
 const STAGE_D_OPTION_EXPECT: u8 = 20;
 const STAGE_D_OPTION_AFTER: u8 = 21;
+const STAGE_D_SEQ_ENTRY: u8 = 22;
+const STAGE_D_SEQ_VALUE_PENDING: u8 = 23;
+const STAGE_D_SEQ_AFTER: u8 = 24;
+const STAGE_D_SEQ_CLOSED_PENDING: u8 = 25;
+const STAGE_D_MAP_ENTRY: u8 = 26;
+const STAGE_D_MAP_KEY_PENDING: u8 = 27;
+const STAGE_D_MAP_VALUE_PENDING: u8 = 28;
+const STAGE_D_MAP_AFTER: u8 = 29;
+const STAGE_D_MAP_CLOSED_PENDING: u8 = 30;
+const STAGE_D_STRUCT_FIELD: u8 = 31;
+const STAGE_D_STRUCT_NAME_PENDING: u8 = 32;
+const STAGE_D_STRUCT_VALUE_PENDING: u8 = 33;
+const STAGE_D_STRUCT_AFTER: u8 = 34;
+const STAGE_D_STRUCT_CLOSED_PENDING: u8 = 35;
+const STAGE_D_VARIANT_NAME_READ: u8 = 36;
+const STAGE_D_VARIANT_UNIT_DONE: u8 = 37;
+const STAGE_D_VARIANT_NEWTYPE_EXPECT: u8 = 38;
+const STAGE_D_VARIANT_AFTER: u8 = 39;
+const STAGE_D_VARIANT_PAYLOAD_STARTED: u8 = 40;
+const STAGE_D_MAP_KEY_IN_PROGRESS: u8 = 41;
 
 const STAGE_E_OPTION_EXPECT: u8 = 60;
 const STAGE_E_OPTION_AFTER: u8 = 61;
+const STAGE_E_SEQ_ENTRY: u8 = 70;
+const STAGE_E_SEQ_VALUE: u8 = 71;
+const STAGE_E_MAP_KEY: u8 = 62;
+const STAGE_E_MAP_VALUE: u8 = 63;
+const STAGE_E_STRUCT_FIELD: u8 = 64;
+const STAGE_E_STRUCT_VALUE: u8 = 65;
+const STAGE_E_VARIANT_UNIT: u8 = 66;
+const STAGE_E_VARIANT_NEWTYPE_EXPECT: u8 = 67;
+const STAGE_E_VARIANT_AFTER: u8 = 68;
+const STAGE_E_VARIANT_PAYLOAD: u8 = 69;
 
 /// One active structural path segment.
 enum PathSegment {

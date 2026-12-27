@@ -216,6 +216,101 @@ impl Encoder {
       (*self).write_top_stage(STAGE_E_OPTION_AFTER);
       return Result::Ok(());
     }
+    if kind == FRAME_SEQ {
+      if stage != STAGE_E_SEQ_ENTRY && stage != STAGE_E_SEQ_VALUE {
+        return Result::Err((*self).make_error(
+          ErrorKind::InvalidState,
+          "sequence element is not expected here",
+        ));
+      }
+      match declared {
+        Option::Some(value) => {
+          if count >= value {
+            return Result::Err((*self).make_error(
+              ErrorKind::InvalidState,
+              "sequence element count exceeds its declaration",
+            ));
+          }
+        }
+        Option::None => {
+          if count >= (*self).limits.max_collection {
+            return Result::Err((*self).make_error(
+              ErrorKind::LengthLimit,
+              "collection exceeds max_collection",
+            ));
+          }
+        }
+      }
+      (*self).write_top_frame(
+        STAGE_E_SEQ_VALUE,
+        count + 1usize,
+        Option::Some(PathSegment::Index(count)),
+      );
+      return Result::Ok(());
+    }
+    if kind == FRAME_MAP {
+      if stage == STAGE_E_MAP_KEY {
+        match declared {
+          Option::Some(value) => {
+            if count >= value {
+              return Result::Err((*self).make_error(
+                ErrorKind::InvalidState,
+                "map entry count exceeds its declaration",
+              ));
+            }
+          }
+          Option::None => {
+            if count >= (*self).limits.max_collection {
+              return Result::Err((*self).make_error(
+                ErrorKind::LengthLimit,
+                "collection exceeds max_collection",
+              ));
+            }
+          }
+        }
+        (*self).write_top_frame(
+          STAGE_E_MAP_VALUE,
+          count + 1usize,
+          Option::Some(PathSegment::MapKey(count)),
+        );
+        return Result::Ok(());
+      }
+      if stage == STAGE_E_MAP_VALUE {
+        let index = match count > 0usize {
+          true => count - 1usize,
+          false => 0usize,
+        };
+        (*self).write_top_frame(
+          STAGE_E_MAP_KEY,
+          count,
+          Option::Some(PathSegment::MapValue(index)),
+        );
+        return Result::Ok(());
+      }
+      return Result::Err((*self).make_error(
+        ErrorKind::InvalidState,
+        "map value is not expected here",
+      ));
+    }
+    if kind == FRAME_STRUCT {
+      if stage != STAGE_E_STRUCT_VALUE {
+        return Result::Err((*self).make_error(
+          ErrorKind::InvalidState,
+          "struct field value is not expected here",
+        ));
+      }
+      return Result::Ok(());
+    }
+    if kind == FRAME_VARIANT {
+      if stage != STAGE_E_VARIANT_NEWTYPE_EXPECT {
+        return Result::Err((*self).make_error(
+          ErrorKind::InvalidState,
+          "variant payload is not expected here",
+        ));
+      }
+      (*self).write_top_stage(STAGE_E_VARIANT_AFTER);
+      return Result::Ok(());
+    }
     Result::Err((*self).make_error(
       ErrorKind::InvalidState,
       "encoder frame is in an invalid state",
@@ -281,13 +376,6 @@ impl Encoder {
     (*self).write_le(value, width)
   }
 
-  /// Reports that a container operation is outside the scalar slice.
-  func container_pending(self: *Encoder) -> Error {
-    (*self).make_error(
-      ErrorKind::UnsupportedValue,
-      "binary container framing is not available",
-    )
-  }
 }
 
 impl Serializer for Encoder {
@@ -417,36 +505,31 @@ impl Serializer for Encoder {
   }
 
   func serialize_seq(self: *mut Encoder, len: Option<usize>) -> Result<(), Error> {
-    let _ = len;
-    Result::Err((*self).container_pending())
+    (*self).begin_seq_encode(len)
   }
 
   func serialize_seq_end(self: *mut Encoder) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_seq_encode()
   }
 
   func serialize_map(self: *mut Encoder, len: Option<usize>) -> Result<(), Error> {
-    let _ = len;
-    Result::Err((*self).container_pending())
+    (*self).begin_map_encode(len)
   }
 
   func serialize_map_end(self: *mut Encoder) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_map_encode()
   }
 
   func serialize_struct(self: *mut Encoder, name: *str, len: usize) -> Result<(), Error> {
-    let _ = name;
-    let _ = len;
-    Result::Err((*self).container_pending())
+    (*self).begin_struct_encode(name, len)
   }
 
   func serialize_struct_field(self: *mut Encoder, name: *str) -> Result<(), Error> {
-    let _ = name;
-    Result::Err((*self).container_pending())
+    (*self).write_struct_field_encode(name)
   }
 
   func serialize_struct_end(self: *mut Encoder) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_struct_encode()
   }
 
   func serialize_variant(
@@ -456,15 +539,11 @@ impl Serializer for Encoder {
     shape: VariantShape,
     len: usize,
   ) -> Result<(), Error> {
-    let _ = enum_name;
-    let _ = variant_name;
-    let _ = shape;
-    let _ = len;
-    Result::Err((*self).container_pending())
+    (*self).begin_variant_encode(enum_name, variant_name, shape, len)
   }
 
   func serialize_variant_end(self: *mut Encoder) -> Result<(), Error> {
-    Result::Err((*self).container_pending())
+    (*self).end_variant_encode()
   }
 
   func error(self: *Encoder, kind: ErrorKind, message: *str) -> Error {

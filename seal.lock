@@ -6,7 +6,7 @@ targets = ["x86_64-unknown-linux"]
 name = "seal-serialize"
 version = "0.1.0"
 source = "path+."
-checksum = "sha256:7e7709c54be7ae35b881dc76e8e4ad6cf03e82537eb6422ec51c85ae57ed1f0f"
+checksum = "sha256:2893da1f16d17a8e8a93b5074676f6838f08ebb71730e4babd9579c01eb4e5a3"
 
 [package.cfg]
 os = "linux"

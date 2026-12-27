@@ -443,7 +443,11 @@ func serialize_method(target: Node, body: TokenStream) -> Outcome<Items> {
     ") -> std::result::Result<(), root::error::Error>",
   ));
   let method = common::method(quote_repeat(signature, quote_empty()), body);
-  common::finish(common::impl_prefix(target, "root::ser::Serialize"), method)
+  common::finish(
+    common::impl_prefix(target, "root::ser::Serialize"),
+    method,
+    target.name().span(),
+  )
 }
 
 /// Returns the statement that serializes one field through its own impl.

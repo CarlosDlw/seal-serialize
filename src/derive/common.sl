@@ -18,6 +18,7 @@ use std::supermacro::StreamList;
 use std::supermacro::TokenStream;
 use std::supermacro::fresh_ident;
 use std::supermacro::Ident;
+use std::supermacro::quote::quote_at;
 use std::supermacro::quote::quote_empty;
 use std::supermacro::quote::quote_join;
 use std::supermacro::quote::quote_repeat;
@@ -233,15 +234,20 @@ internal func method(signature: TokenStream, body: TokenStream) -> TokenStream {
 }
 
 /// Wraps `prefix` and `body` as one emitted `impl` item.
+///
+/// The generated tokens report at `span`, the declaration's name token, so a
+/// compiler diagnostic on the generated implementation names the caller's
+/// declaration instead of the derive library's source.
 @macro_helper
-internal func finish(prefix: TokenStream, body: TokenStream) -> Outcome<Items> {
+internal func finish(prefix: TokenStream, body: TokenStream, span: usize) -> Outcome<Items> {
   let mut parts = StreamList::new();
   parts.push(prefix);
   parts.push(quote_text(" { "));
   parts.push(body);
   parts.push(quote_text(" }"));
+  let tokens = quote_at(quote_repeat(parts, quote_empty()), span);
   let expansion: std::supermacro::Expansion<Items> =
-    std::supermacro::Expansion::of(quote_repeat(parts, quote_empty()));
+    std::supermacro::Expansion::of(tokens);
   std::supermacro::ok(expansion)
 }
 

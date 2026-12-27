@@ -840,6 +840,7 @@ func deserialize_method(
   common::finish(
     common::impl_prefix_with_defaults(target, "root::de::Deserialize", defaults),
     method,
+    target.name().span(),
   )
 }
 

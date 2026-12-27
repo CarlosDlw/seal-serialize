@@ -13,6 +13,8 @@
 //! - [`Serialize`] / [`Serializer`] and [`Deserialize`] / [`Decoder`] traits;
 //! - strict JSON encoding and decoding for scalars, strings, `Option`, `Result`,
 //!   containers, named structs, tuple/unit framing, and enum variants;
+//! - canonical binary encoding and decoding with the `SLSB` header, strict
+//!   tags, canonical varints, exact scalar bit patterns, and UTF-8 strings;
 //! - built-in implementations for tuples, arrays, slices, vectors, maps, sets,
 //!   boxes, and shared references;
 //! - the `Serialize` derive with `@rename_all`, `@rename`, `@skip`, and
@@ -22,7 +24,7 @@
 //!   helpers;
 //! - the package facade that re-exports the principal items.
 //!
-//! Later slices add the binary format and the JSON value model.
+//! Later slices add binary container framing and the JSON value model.
 
 public use error::Error;
 public use error::ErrorKind;
